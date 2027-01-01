@@ -43,8 +43,8 @@ fs.mkdirSync(root,{recursive:true});
    }
    if(id==='session'){
     assert.equal(await page.locator('.session-program-progress progress').getAttribute('value'),'0');
-    assert.equal(await page.locator('#phase-p0 .session-phase-progress progress').count(),2);
-    assert.equal(await page.locator('#phase-p0 .session-phase-progress').isVisible(),true);
+    assert.equal(await page.locator('#phase-p0 .work-steps progress').count(),3);
+    assert.equal(await page.locator('#phase-p0 .work-steps').isVisible(),true);
    }
    // Theme choice is shared product behavior, independent from layout choice.
    if(await page.locator('html').getAttribute('data-theme')==='dark')await page.locator('#themeBtn').click();
@@ -61,9 +61,9 @@ fs.mkdirSync(root,{recursive:true});
    async function step(name){if(id==='session')await page.locator('.selected-phase .work-steps [data-step="'+name+'"]').click();}
    async function screen(name){await page.evaluate(name=>document.querySelector('.sections-menu a[href="#'+name+'"]')?.click(),name);await page.locator('#'+name).waitFor({state:'visible'});}
    await phase('p0');await step('topics');await page.locator('[data-setup="p0:m:0"]').check();await page.locator('[data-mastery="p0:m:2"]').selectOption('3');
-   if(id==='session')await page.waitForFunction(()=>document.querySelector('#phase-p0 .session-phase-progress progress').value===2);
+   if(id==='session')await page.waitForFunction(()=>document.querySelector('#phase-p0 .work-steps progress').value===2);
    await step('practice');await page.locator('[data-practice="p0:p:0"]').check();
-   if(id==='session')await page.waitForFunction(()=>document.querySelectorAll('#phase-p0 .session-phase-progress progress')[1].value===1);
+   if(id==='session')await page.waitForFunction(()=>document.querySelectorAll('#phase-p0 .work-steps progress')[1].value===1);
    if(id==='session')await page.screenshot({path:root+'/session-partial-progress.png'});
    await step('proof');await page.locator('[data-evidence="p0"]').fill('Проверил сборку и тесты самостоятельно.');
    if(id==='ledger')await page.waitForFunction(()=>document.querySelector('#phase-p0 .row-evidence').textContent==='Записано');
@@ -98,8 +98,8 @@ fs.mkdirSync(root,{recursive:true});
     await step('practice');for(const input of await page.locator('#phase-p0 [data-practice]').all())await input.check();
     await step('proof');await page.locator('[data-checkpoint="p0"]').click();for(const input of await page.locator('[data-cptask]').all())await input.check();await page.locator('#checkpointPassed').check();await page.locator('#saveCheckpointBtn').click();
     await page.waitForFunction(()=>document.querySelector('.session-program-progress progress').value===1);
-    assert.match(await page.locator('.program-progress-label').innerText(),/8%/);
-    await page.locator('[data-collapse="p0"]').click();assert.equal(await page.locator('#phase-p0 .session-phase-progress').isVisible(),true);await page.locator('[data-collapse="p0"]').click();
+    assert.match(await page.locator('.session-program-progress').innerText(),/1 из 13/);
+    await page.locator('[data-collapse="p0"]').click();assert.equal(await page.locator('#phase-p0 .work-steps').isVisible(),true);await page.locator('[data-collapse="p0"]').click();
     await page.reload();await page.waitForFunction(()=>document.querySelector('.session-program-progress progress')?.value===1);
    }
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);console.log('PASS '+id+': 13 phases, tracking, evidence, checkpoint, all screens, persistence, themes, 360/390/768/1440 navigation and modal');
@@ -123,7 +123,7 @@ fs.mkdirSync(root,{recursive:true});
     if(id==='atlas'||id==='session'){
      await p.locator('#themeBtn').click();await p.screenshot({path:root+'/'+id+'-'+width+'-dark-viewport.png'});
      if(id==='atlas')await p.locator('.dependency-map').screenshot({path:root+'/atlas-map-'+width+'-dark.png'});
-     if(id==='session')assert.equal(await p.locator('#phase-p0 .session-phase-progress').isVisible(),true);
+     if(id==='session')assert.equal(await p.locator('#phase-p0 .work-steps').isVisible(),true);
     }
     await c.close();
    }

@@ -40,6 +40,19 @@ const path = require('node:path');
     assert.equal(await page.locator('.phase').count(), 13);
     assert.match(await page.locator('[data-mastery="p0:m:2"]').getAttribute('aria-label'), /Maven/);
 
+    await page.locator('.session-context [data-continue]').click();
+    assert.equal(await page.locator('[data-setup="p0:m:0"]').evaluate(el=>el===document.activeElement),true);
+    await phase('p8');
+    assert.equal(await page.locator('#phase-p8 .reading a').count(),2);
+    await page.locator('#phase-p8 .relations [data-open-phase="p2"]').click();
+    assert.equal(await page.locator('.selected-phase').getAttribute('id'),'phase-p2');
+    await page.locator('#phase-p2 [data-advance="practice"]').click();
+    await page.locator('#phase-p2 [data-advance="proof"]').click();
+    assert.ok(await page.locator('#phase-p2 .test-plan').isVisible());
+    await screen('career');
+    await page.locator('.career-route [data-open-phase="p5"]').click();
+    assert.equal(await page.locator('.selected-phase').getAttribute('id'),'phase-p5');
+
     // Daily loop: the action clears stale filters, opens the right phase and moves keyboard focus.
     await page.locator('.program-tools summary').click();
     await page.locator('#collapseAllBtn').click();
@@ -72,6 +85,8 @@ const path = require('node:path');
     await page.locator('#saveCheckpointBtn').click();
     assert.equal(await page.locator('#phase-p0').getAttribute('data-status'), 'done');
     assert.equal(await page.locator('#phase-p1').getAttribute('data-status'), 'available');
+    assert.equal(await page.locator('#phase-p5').getAttribute('data-status'), 'available');
+    assert.equal(await page.locator('.session-program-progress progress').getAttribute('value'),'1');
     await screen('overview');
     await page.locator('#nextActionBtn').click();
     assert.equal(await page.locator('#phase-p1 h3').evaluate(el => el === document.activeElement), true);
