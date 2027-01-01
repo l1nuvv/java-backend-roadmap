@@ -7,6 +7,9 @@ import {
   masteryLabels,
   actionLabels,
 } from "../data/roadmap.js";
+export const recommendedOrder = [
+  "p0", "p1", "p2", "p7", "p5", "p8", "p3", "p6", "p9", "p10", "p11", "p4", "p12",
+];
 export function createProgressModel(getState) {
   function topicKind(p, i) {
     const kind = topicKinds[p.id]?.[i];
@@ -109,26 +112,21 @@ export function createProgressModel(getState) {
   }
   function findNext() {
     const state = getState();
-    const order = [
-      "p0",
-      "p1",
-      "p2",
-      "p7",
-      "p5",
-      "p8",
-      "p3",
-      "p6",
-      "p9",
-      "p10",
-      "p11",
-      "p4",
-      "p12",
-    ];
-    const available = order
+    const goal = state.sessionPlan?.goal;
+    const ancestors = new Set();
+    function include(id) {
+      if (ancestors.has(id)) return;
+      ancestors.add(id);
+      phases.find(p => p.id === id)?.deps.forEach(include);
+    }
+    if (goal && !checkpointValid(goal)) include(goal);
+    const available = recommendedOrder
       .map((id) => phases.find((p) => p.id === id))
       .filter((p) => !checkpointValid(p.id) && prereqsMet(p));
     const p =
-      available.find((p) => state.phaseStatus[p.id] === "doing") ||
+      available.find(p => ancestors.has(p.id) && state.phaseStatus[p.id] === "doing") ||
+      available.find(p => ancestors.has(p.id)) ||
+      available.find((p) => state.phaseStatus[p.id] === "doing" || phaseKnowledge(p) || phasePractice(p)) ||
       available[0];
     if (!p)
       return {

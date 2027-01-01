@@ -25,14 +25,14 @@ const names = { atlas: 'Карта зависимостей', session: 'Рабо
 const positions = {p0:[242,20],p1:[22,152],p5:[462,152],p2:[22,284],p7:[242,284],p6:[462,284],p3:[22,416],p8:[242,416],p4:[462,416],p11:[22,548],p9:[242,548],p10:[242,680],p12:[242,812]};
 const nodeWidth = 176, nodeHeight = 84;
 
-export function mount(app, { preview = true } = {}) {
+export function mount(app, { preview = true, mountStudy } = {}) {
   const variant = document.documentElement.dataset.design;
   const model = createProgressModel(app.getState);
   const board = document.getElementById('phaseBoard');
   const roadmap = document.getElementById('roadmap');
-  const screens = [...document.querySelector('.content').children].filter(el => el.matches('section[id]'));
-  let selected = variant === 'ledger' ? null : model.findNext().id;
-  let currentScreen = 'roadmap', step = 'topics', frame, pendingFocus;
+  const last = !preview && app.lastLesson();
+  let selected = variant === 'ledger' ? null : last?.id || model.findNext().id;
+  let currentScreen = 'roadmap', step = last?.step || 'topics', frame, pendingFocus;
 
   if (preview) {
     const banner = document.createElement('div');
@@ -54,6 +54,22 @@ export function mount(app, { preview = true } = {}) {
   menu.append(document.getElementById('nav'));
   header.append(menu);
   topbar.before(header);
+  const study = mountStudy?.(app,model, {
+    navigate(id) {
+      history.replaceState(null,'','#'+id);
+      showScreen(id);
+    },
+    lesson(id,part='topics',key='') {
+      document.querySelector(`.session-phases [data-open-phase="${id}"]`).click();
+      const card = document.getElementById('phase-'+id);
+      card.querySelector(`[data-step="${part}"]`).click();
+      const safe = CSS.escape(key);
+      const field = key && card.querySelector(`[data-mastery="${safe}"],[data-setup="${safe}"],[data-practice="${safe}"]`);
+      (field || card.querySelector('h3')).focus({preventScroll:true});
+      if (field) field.scrollIntoView({block:'center'});
+    }
+  });
+  const screens = [...document.querySelector('.content').children].filter(el => el.matches('section[id]'));
   // Recovery warnings must remain visible when navigating away from the overview.
   const warning = document.getElementById('storageWarning');
   if (warning) topbar.after(warning);
@@ -153,16 +169,18 @@ export function mount(app, { preview = true } = {}) {
       if(active) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current');
     });
     document.querySelectorAll('.sections-menu[open],.utility-menu[open],.program-tools[open]').forEach(d=>d.open=false);
-    if(document.body.classList.contains('searching')){
+    if(document.getElementById('searchInput').value){
       const input = document.getElementById('searchInput');
       input.value = '';
       input.dispatchEvent(new Event('input'));
     }
+    study?.show(id, selected, renderMap);
     if (scroll) window.scrollTo({top:0,behavior:'instant'});
   }
   function choose(id, scroll = false, toggle = false) {
     if (!phases.some(p=>p.id===id)) return;
     selected = selected === id && toggle ? null : id;
+    if (study) app.rememberLesson(selected,step);
     showScreen('roadmap',false);
     sync();
     if (scroll) document.getElementById('phase-'+id)?.scrollIntoView({block:'nearest',behavior:'instant'});
@@ -238,6 +256,7 @@ export function mount(app, { preview = true } = {}) {
       }
       groups.topics.insertAdjacentHTML('beforeend','<button class="btn primary" data-advance="practice">К практике →</button>');
       groups.practice.insertAdjacentHTML('beforeend','<button class="btn primary" data-advance="proof">К проверке →</button>');
+      study?.decorate(p,head,groups);
       body.before(tabs);
       for(const [type,group] of Object.entries(groups)) group.id = card.id+'-'+type;
     }
@@ -247,8 +266,8 @@ export function mount(app, { preview = true } = {}) {
       card.prepend(row);
     }
   }
-  function renderMap() {
-    const oldScroll = phaseNav.querySelector('.map-scroll');
+  function renderMap(host = phaseNav, activeId = selected, describe = null) {
+    const oldScroll = host.querySelector('.map-scroll');
     const scroll = {left:oldScroll?.scrollLeft||0,top:oldScroll?.scrollTop||0};
     let longEdge = 0;
     const paths = phases.flatMap(p=>p.deps.map(dep=>{
@@ -260,14 +279,15 @@ export function mount(app, { preview = true } = {}) {
       const path = adjacent
         ? `M${x+nodeWidth/2} ${start} C${x+nodeWidth/2} ${(start+end)/2} ${tx+nodeWidth/2} ${(start+end)/2} ${tx+nodeWidth/2} ${end}`
         : `M${x+nodeWidth/2} ${start} V${start+14} H${lane} V${ty-18-p.deps.indexOf(dep)*7} H${tx+nodeWidth/2} V${end}`;
-      const active = selected===p.id || selected===dep;
+      const active = activeId===p.id || activeId===dep;
       return `<path class="dependency-edge ${active?'selected-edge':''}" data-from="${dep}" data-to="${p.id}" marker-end="url(#${active?'map-arrow-selected':'map-arrow'})" d="${path}" />`;
     })).join('');
-    phaseNav.innerHTML = `<div class="map-legend"><span><i></i>Доступно</span><span><i class="legend-locked"></i>Нужен checkpoint</span><span>Порядок: сверху вниз ↓</span></div><div class="map-scroll"><div class="map-canvas"><svg viewBox="0 0 660 916" aria-hidden="true"><defs><marker id="map-arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="var(--muted)" /></marker><marker id="map-arrow-selected" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="var(--blue)" /></marker></defs>${paths}</svg>${phases.map((p,i)=>{
+    host.innerHTML = `<div class="map-legend"><span><i></i>Доступно</span><span><i class="legend-locked"></i>Нужен checkpoint</span><span>Порядок: сверху вниз ↓</span></div><div class="map-scroll"><div class="map-canvas"><svg viewBox="0 0 660 916" aria-hidden="true"><defs><marker id="map-arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="var(--muted)" /></marker><marker id="map-arrow-selected" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="var(--blue)" /></marker></defs>${paths}</svg>${phases.map((p,i)=>{
       const [x,y]=positions[p.id],status=model.phaseStatusEffective(p),card=document.getElementById('phase-'+p.id);
+      if(describe) return `<button style="left:${x}px;top:${y}px" data-node="${p.id}" class="map-node ${status} ${activeId===p.id?'selected':''}" aria-pressed="${activeId===p.id}"><span class="node-number">${String(i).padStart(2,'0')}</span><span>${escape(p.title)}<small>${describe(p)}</small></span></button>`;
       return `<button title="${escape(p.deps.length?'После checkpoint: '+p.deps.map(id=>phases.find(p=>p.id===id).title).join(', '):'Начало программы')}" style="left:${x}px;top:${y}px" data-open-phase="${p.id}" class="map-node ${status} ${selected===p.id?'selected':''} ${card.classList.contains('hidden')?'filtered':''}" ${card.classList.contains('hidden')?'disabled':''} ${selected===p.id?'aria-current="step"':''}><span class="node-number">${String(i).padStart(2,'0')}</span><span>${escape(p.title)}<small>${statusNames[status]}</small></span></button>`;
     }).join('')}</div></div><p class="map-note">Стрелка ведёт от обязательного checkpoint к следующему этапу. Рядом расположены параллельные ветки; выделены связи выбранного этапа.</p>`;
-    const scroller = phaseNav.querySelector('.map-scroll');
+    const scroller = host.querySelector('.map-scroll');
     scroller.scrollLeft = scroll.left;scroller.scrollTop = scroll.top;
   }
   const observer = new MutationObserver(()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(sync);});
@@ -364,6 +384,7 @@ export function mount(app, { preview = true } = {}) {
     const tab=e.target.closest('button[data-step],button[data-advance]');
     if(tab){
       step=tab.dataset.step || tab.dataset.advance;
+      if(study) app.rememberLesson(selected,step);
       const card = tab.closest('.phase');
       if(card.classList.contains('collapsed')) card.querySelector('[data-collapse]').click();
       sync();
@@ -396,7 +417,7 @@ export function mount(app, { preview = true } = {}) {
     for(const name of ['mastery','setup','practice']) if(e.target.dataset[name]) pendingFocus=`[data-${name}="${CSS.escape(e.target.dataset[name])}"]`;
   },true);
   mobilePicker.addEventListener('change',()=>choose(mobilePicker.value));
-  document.getElementById('searchInput').addEventListener('input',e=>document.body.classList.toggle('searching',!!e.target.value.trim()));
+  if(!study) document.getElementById('searchInput').addEventListener('input',e=>document.body.classList.toggle('searching',!!e.target.value.trim()));
   for(const id of ['statusFilter','categoryFilter']) document.getElementById(id).addEventListener('change',()=>requestAnimationFrame(sync));
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape')document.querySelectorAll('.sections-menu[open],.utility-menu[open],.program-tools[open]').forEach(d=>{

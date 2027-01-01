@@ -1,6 +1,7 @@
 export const LOCAL_FIELDS = [
   "theme",
   "focus",
+  "quietEffects",
   "zoom",
   "phaseCollapsed",
   "lastSavedAt",
@@ -21,6 +22,26 @@ function equal(a, b) {
   }
   return false;
 }
+// The log is newest first. Only combine identified additions to an intact
+// common history. Edited, removed or ambiguous rows need the usual choice.
+function mergeActivity(base, local, remote) {
+  if (![base,local,remote].every(Array.isArray)) return;
+  const additions = new Map();
+  for (const rows of [local,remote]) {
+    const count = rows.length-base.length;
+    if (count < 0 || !equal(rows.slice(count),base)) return;
+    const ids = new Set();
+    for (const row of rows.slice(0,count)) {
+      if (typeof row?.id !== "string" || !row.id || ids.has(row.id) ||
+          typeof row.ts !== "string" || (additions.has(row.id) && !equal(additions.get(row.id),row))) return;
+      ids.add(row.id);
+      additions.set(row.id,row);
+    }
+  }
+  if (base.some(row=>additions.has(row?.id))) return;
+  const newer = [...additions.values()].sort((a,b)=>b.ts.localeCompare(a.ts) || a.id.localeCompare(b.id));
+  return copy([...newer,...base]);
+}
 function merge(
   base,
   local,
@@ -32,7 +53,12 @@ function merge(
   if (equal(local, remote)) return copy(local);
   if (equal(base, local)) return copy(remote);
   if (equal(base, remote)) return copy(local);
-  if (object(local) && object(remote) && (object(base) || base === undefined)) {
+  if (path === "activity") {
+    const rows = mergeActivity(base,local,remote);
+    if (rows) return rows;
+  }
+  // Goals, minute budgets and their generated task list form one daily plan.
+  if (path !== "sessionPlan" && object(local) && object(remote) && (object(base) || base === undefined)) {
     const out = {};
     for (const key of new Set([
       ...Object.keys(base || {}),

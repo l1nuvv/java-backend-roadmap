@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const docs = path.join(root, "docs"),
   assets = path.join(docs, "assets");
@@ -73,6 +74,17 @@ await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
 const keep = new Set([...current, ...previous]);
 for (const file of await fs.readdir(assets))
   if (!keep.has(file)) await fs.unlink(path.join(assets, file));
+const offlineStatic = ["manifest.webmanifest", "icon-192.png", "icon-512.png"];
+for (const file of offlineStatic)
+  await fs.copyFile(path.join(root, "src", file), path.join(docs, file));
+const worker = await fs.readFile(path.join(root, "src/sw.js"), "utf8");
+const offlineFiles = ["index.html", ...new Set([...current, ...previous].map((file) => "assets/" + file)), ...offlineStatic];
+const versionHash = createHash("sha256").update(html).update(worker);
+for (const file of offlineFiles.filter((file) => file !== "index.html"))
+  versionHash.update(await fs.readFile(path.join(docs, file)));
+await fs.writeFile(path.join(docs, "sw.js"), worker
+  .replace("__OFFLINE_VERSION__", versionHash.digest("hex").slice(0, 20))
+  .replace("__OFFLINE_FILES__", JSON.stringify(offlineFiles)));
 console.log(
   JSON.stringify(
     {

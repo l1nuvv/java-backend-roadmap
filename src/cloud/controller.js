@@ -154,13 +154,15 @@ export function mountCloud(app) {
       applying = false;
     }
   }
-  function showConflict(remote, first = false) {
-    pending = { remote, first };
+  function showConflict(remote, first = false, base = meta?.base, fields = []) {
+    pending = { remote, first, base };
     el("cloudConflictText").textContent = first
       ? remote
         ? "В облаке уже есть прогресс. Выбери: загрузить его на это устройство или заменить текущими локальными отметками. Перед заменой локальной версии будет сохранён backup."
         : "Локальный прогресс связан с другим аккаунтом. Выбери: отправить его в этот аккаунт или начать с пустого прогресса из облака. Перед заменой локальной версии будет сохранён backup."
       : "Один и тот же пункт изменён по-разному на двух устройствах. Выбери версию для спорных пунктов; остальные изменения объединятся.";
+    if (!first && fields.length)
+      el("cloudConflictText").textContent += " Спорные поля · " + fields.slice(0,6).join(", ");
     ui();
     status(
       first
@@ -206,7 +208,7 @@ export function mountCloud(app) {
         const merged = merge(meta.base, local, cloud, "local", "", conflicts);
         validateImport(merged);
         if (conflicts.length) {
-          showConflict(remote);
+          showConflict(remote, false, meta.base, conflicts);
           return;
         }
         if (equal(merged, cloud)) {
@@ -226,7 +228,13 @@ export function mountCloud(app) {
         if (!result.saved) continue;
         // Changes made while the upload was in flight stay local and are sent on the next pass.
         const latest = progress(app.getState()),
-          after = merge(local, latest, merged);
+          concurrent = [],
+          after = merge(local, latest, merged, "local", "", concurrent);
+        if (concurrent.length) {
+          // Only the edits since this upload started are still unsent.
+          showConflict(result.row, false, local, concurrent);
+          return;
+        }
         remember(result.row);
         apply(after);
         again = !equal(after, merged);
@@ -266,7 +274,7 @@ export function mountCloud(app) {
         ? which === "remote"
           ? remote
           : local
-        : merge(meta.base, local, remote, which);
+        : merge(selected.base, local, remote, which);
       validateImport(merged);
       remember(selected.remote);
       apply(merged);

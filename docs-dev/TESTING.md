@@ -4,6 +4,13 @@ Choose checks according to the risk of the change. Do not run or claim irrelevan
 
 ## Baseline
 
+After the production build, run `node tests/study.browser.cjs` for Session
+and `node tests/offline.browser.cjs` for cache installation, offline reload
+and activation under a Pages subpath. Reuse that build for
+`node tests/ui.browser.cjs` and `node tests/cloud.browser.cjs`.
+The cloud suite uses intercepted Supabase requests and isolated profiles.
+The study screenshots in `test-results/study` contain synthetic test progress.
+
 For code changes, start with:
 
 ```bash

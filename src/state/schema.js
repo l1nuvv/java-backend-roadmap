@@ -8,6 +8,7 @@ const defaultState = {
   mode: "minimum",
   theme: "dark",
   focus: false,
+  quietEffects: false,
   zoom: 100,
   phaseStatus: {},
   mastery: {},
@@ -22,6 +23,11 @@ const defaultState = {
   blocker: "",
   next15: "",
   today: [],
+  sessionPlan: {},
+  studyNotes: {},
+  bookmarks: {},
+  reviews: {},
+  workLog: {},
   noai: [],
   mistakes: [],
   activity: [],
@@ -66,6 +72,7 @@ function validateImport(x) {
     }
   }
   checkKeys(x);
+  validateLearning(x, obj, fail);
   if (
     x.schemaVersion !== undefined &&
     ![2, 3].includes(Number(x.schemaVersion))
@@ -145,7 +152,7 @@ function validateImport(x) {
   }
   for (const k of ["blocker", "next15"])
     if (x[k] !== undefined && typeof x[k] !== "string") fail(k);
-  for (const k of ["focus", "finalExam"])
+  for (const k of ["focus", "finalExam", "quietEffects"])
     if (x[k] !== undefined && typeof x[k] !== "boolean") fail(k);
   if (x.mode !== undefined && !["minimum", "accelerated"].includes(x.mode))
     fail("mode");
@@ -223,5 +230,44 @@ function validateImport(x) {
         fail("vacancy.rows");
     }
   return true;
+}
+// Optional V3 extensions. Histories are atomic per card or ticket in a three-way merge.
+function validateLearning(x, obj, fail) {
+  const phase = key => typeof key === "string" && /^p(?:[0-9]|1[0-2])$/.test(key);
+  const text = value => typeof value === "string";
+  const date = value => text(value) && Number.isFinite(Date.parse(value));
+  const bool = value => typeof value === "boolean";
+  for (const name of ["sessionPlan", "studyNotes", "bookmarks", "reviews", "workLog"])
+    if (x[name] !== undefined && !obj(x[name])) fail(name);
+  const plan = x.sessionPlan || {};
+  if (plan.goal !== undefined && plan.goal !== "" && !phase(plan.goal)) fail("goal");
+  if (plan.minutes !== undefined && ![15,45,90].includes(plan.minutes)) fail("minutes");
+  if (plan.priority !== undefined && !["balanced","project","review","practice"].includes(plan.priority)) fail("priority");
+  if (plan.day !== undefined && !date(plan.day)) fail("day");
+  if (plan.tasks !== undefined && (!Array.isArray(plan.tasks) || plan.tasks.length > 10 ||
+    plan.tasks.some(t => !obj(t) || !phase(t.phase) ||
+      !["topics","practice","proof","review","ticket","personal","mistake"].includes(t.kind) ||
+      !text(t.label) || !Number.isInteger(t.minutes) || t.minutes < 1 || t.minutes > 90 ||
+      !text(t.target) || !/^[\w:-]*$/.test(t.target) || !bool(t.done)))) fail("sessionPlan.tasks");
+  for (const [key, value] of Object.entries(x.studyNotes || {}))
+    if (!phase(key) || !text(value)) fail("studyNotes");
+  for (const [key, value] of Object.entries(x.bookmarks || {}))
+    if (!phase(key) || !bool(value)) fail("bookmarks");
+  for (const [key, rows] of Object.entries(x.reviews || {}))
+    if (!phase(key) || !Array.isArray(rows) || rows.some(r =>
+      !obj(r) || !text(r.response) || !bool(r.hint) || !date(r.ts) ||
+      !["draft","shown","read","assisted","solo","again"].includes(r.outcome) ||
+      (r.outcome === "solo" && (r.hint || !r.response.trim())))) fail("reviews");
+  for (const [key, rows] of Object.entries(x.workLog || {}))
+    if (!/^[TB]\d{2}$/.test(key) || !Array.isArray(rows) || rows.some(r =>
+      !obj(r) || !text(r.evidence) || !text(r.analysis) || !date(r.ts) ||
+      !Number.isInteger(r.hints) || r.hints < 0 || r.hints > 2 ||
+      !Array.isArray(r.checks) || !r.checks.every(bool) ||
+      !["draft","failed","assisted","solo"].includes(r.outcome) ||
+      (r.outcome === "solo" && r.hints))) fail("workLog");
+  for (const row of Array.isArray(x.mistakes) ? x.mistakes : []) {
+    if (row?.phase !== undefined && !phase(row.phase)) fail("mistakes.phase");
+    if (row?.resolved !== undefined && !bool(row.resolved)) fail("mistakes.resolved");
+  }
 }
 export { defaultState, migrate, validateImport };

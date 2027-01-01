@@ -108,7 +108,7 @@ export function createApplication() {
       writeState();
     }, 250);
   }
-  function writeState(candidate = state, replace = false) {
+  function writeState(candidate = state, replace = false, local = false) {
     clearTimeout(persistTimer);
     persistTimer = null;
     if (loadBlocked && !replace) {
@@ -148,7 +148,7 @@ export function createApplication() {
       storageError = "";
       loadBlocked = false;
       showStorage();
-      window.dispatchEvent(new Event("roadmap:saved"));
+      window.dispatchEvent(new CustomEvent("roadmap:saved",{detail:{local}}));
       return true;
     } catch (e) {
       storageError =
@@ -175,8 +175,8 @@ export function createApplication() {
   }
   function saveState(eventText) {
     if (eventText)
-      state.activity.unshift({ ts: nowISO(), text: eventText, auto: true });
-    const ok = writeState();
+      state.activity.unshift({ id: crypto.randomUUID?.(), ts: nowISO(), text: eventText, auto: true });
+    const ok = writeState(state,false,true);
     updateAll();
     return ok;
   }
@@ -326,7 +326,8 @@ export function createApplication() {
       (el) =>
         (el.onchange = (e) => {
           state.mastery[e.target.dataset.mastery] = Number(e.target.value);
-          saveState();
+          const [id,,i] = e.target.dataset.mastery.split(":");
+          saveState(`Самооценка · ${phases.find(p=>p.id===id).topics[i]} · ${e.target.value}/4`);
           renderPhases();
         }),
     );
@@ -337,7 +338,7 @@ export function createApplication() {
           state.mastery[key] = e.target.checked
             ? Math.max(3, Number(state.mastery[key] || 0))
             : 0;
-          saveState();
+          saveState(`Настройка · ${setupTopics[key.split(":")[2]].title} · ${e.target.checked ? "проверено" : "снято"}`);
           renderPhases();
         }),
     );
@@ -345,7 +346,8 @@ export function createApplication() {
       (el) =>
         (el.onchange = (e) => {
           state.practice[e.target.dataset.practice] = e.target.checked;
-          saveState();
+          const [id,,i] = e.target.dataset.practice.split(":");
+          saveState(`Практика · ${phases.find(p=>p.id===id).practice[i]} · ${e.target.checked ? "выполнено" : "снято"}`);
           renderPhases();
         }),
     );
@@ -567,7 +569,10 @@ export function createApplication() {
       ? state.mistakes
           .map(
             (m, i) =>
-              `<div class="list-item"><div class="list-item-head"><b>${esc(m.topic || "Ошибка")} · ${esc(m.date || "")}</b><button class="btn danger" data-del-mistake="${i}">×</button></div><div><b>Проявление:</b> ${esc(m.text)}</div><div><b>Причина:</b> ${esc(m.cause)}</div><div><b>Исправление:</b> ${esc(m.fix)}</div><div><b>Проверка:</b> ${esc(m.verify)}</div></div>`,
+              `<div class="list-item"><div class="list-item-head"><b>${esc(m.topic || "Ошибка")} · ${esc(m.date || "")}</b><button class="btn danger" aria-label="Удалить ошибку" data-del-mistake="${i}">×</button></div>
+              ${m.phase ? `<button class="btn" data-open-phase="${esc(m.phase)}">${esc(phases.find(p=>p.id===m.phase)?.title)}</button>` : ""}
+              <div><b>Проявление:</b> ${esc(m.text)}</div><div><b>Причина:</b> ${esc(m.cause)}</div><div><b>Исправление:</b> ${esc(m.fix)}</div><div><b>Проверка:</b> ${esc(m.verify)}</div>
+              ${m.resolved ? "✓ Исправлено и перепроверено" : `<button class="btn" data-resolve="${i}">Записать исправление</button>`}</div>`,
           )
           .join("")
       : '<div class="muted">Пока пусто.</div>';
@@ -1058,6 +1063,7 @@ export function createApplication() {
     renderAutoBackup();
     applySearch();
     labelControls();
+    window.dispatchEvent(new Event("roadmap:replaced"));
   }
   document.querySelectorAll(".mode-switch button").forEach(
     (b) =>
@@ -1154,7 +1160,9 @@ export function createApplication() {
   document.getElementById("addMistakeBtn").onclick = () => {
     const text = document.getElementById("mistakeText").value;
     if (!text) return;
+    const phase = document.getElementById("mistakePhase")?.value;
     state.mistakes.unshift({
+      ...(phase ? { phase } : {}),
       date: document.getElementById("mistakeDate").value,
       topic: document.getElementById("mistakeTopic").value,
       text,
@@ -1162,13 +1170,24 @@ export function createApplication() {
       fix: document.getElementById("mistakeFix").value,
       verify: document.getElementById("mistakeVerify").value,
     });
-    saveState("Добавлена learning mistake");
+    saveState("Записана ошибка · " + text.slice(0,80));
     renderMistakes();
   };
+  document.getElementById("mistakeList").addEventListener("click", e => {
+    const button = e.target.closest("[data-resolve]");
+    if (!button) return;
+    const row = state.mistakes[button.dataset.resolve];
+    const fix = prompt("Что исправлено?", row.fix || "")?.trim();
+    if (!fix) return;
+    const verify = prompt("Как проверили исправление? Укажите тест и результат.",row.verify || "")?.trim();
+    if (!verify) return;
+    Object.assign(row, {fix,verify,resolved:true,resolvedAt:nowISO()});
+    saveState("Исправлена ошибка · " + (row.text || row.topic || "").slice(0,80));
+  });
   document.getElementById("addActivityBtn").onclick = () => {
     const x = document.getElementById("activityText").value.trim();
     if (!x) return;
-    state.activity.unshift({ ts: nowISO(), text: x, auto: false });
+    state.activity.unshift({ id: crypto.randomUUID?.(), ts: nowISO(), text: x, auto: false });
     document.getElementById("activityText").value = "";
     saveState();
     renderActivity();
@@ -1551,6 +1570,18 @@ export function createApplication() {
   });
   return {
     getState: () => state,
+    save: saveState,
+    draft: persistLight,
+    toast,
+    rememberLesson(id,step) {
+      try { localStorage.setItem("javaRoadmapLesson", id + "/" + step); } catch {}
+    },
+    lastLesson() {
+      try {
+        const [id,step] = (localStorage.getItem("javaRoadmapLesson") || "").split("/");
+        if (phases.some(p=>p.id===id) && ["topics","practice","proof"].includes(step)) return {id,step};
+      } catch {}
+    },
     defaultState,
     isBlocked: () => loadBlocked,
     validate: validateImport,

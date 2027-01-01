@@ -191,6 +191,9 @@ async function main() {
     await offline(b, true);
     await change(a, "p1:m:0", 3);
     await change(b, "p1:m:1", 4);
+    await a.locator("#phase-p1 .notes summary").click();
+    await a.locator('[data-note="p1"]').fill("Independent offline note");
+    await b.locator('[data-bookmark="p1"]').click();
     await sync(a);
     assert.ok(
       (await a.locator("#cloudBtn").getAttribute("title")).includes(
@@ -204,6 +207,9 @@ async function main() {
     await sync(b);
     await idle(b);
     await sync(a);
+    assert.equal(cloud.get(session.user.id).payload.studyNotes.p1,"Independent offline note");
+    assert.equal(cloud.get(session.user.id).payload.bookmarks.p1,true);
+    assert.equal(await b.locator('[data-note="p1"]').inputValue(),"Independent offline note");
     assert.equal(
       Number(await a.locator('[data-mastery="p1:m:1"]').inputValue()),
       4,
@@ -294,6 +300,15 @@ async function main() {
     await a.waitForFunction(() => !document.getElementById("startup"));
     await idle(a);
     assert.ok(refreshes > 0);
+    // Real browser offline/online events must restart sync without a manual click.
+    await a.context().setOffline(true);
+    await a.locator("#phase-p1 .notes summary").click();
+    await a.locator('[data-note="p1"]').fill("Saved while disconnected");
+    await a.waitForFunction(()=>JSON.parse(localStorage.javaRoadmapV3).studyNotes.p1==="Saved while disconnected");
+    await a.waitForFunction(()=>document.getElementById("cloudBtn").title.includes("Нет интернета"));
+    await a.context().setOffline(false);
+    await idle(a);
+    assert.equal(cloud.get(session.user.id).payload.studyNotes.p1,"Saved while disconnected");
     // Auth callback fragments must be removed while the Session screen remains usable.
     const callback = await device('/#access_token=test-access&refresh_token=test-refresh&expires_in=3600');
     await callback.waitForFunction(()=>!location.hash && !document.getElementById('startup'));
@@ -326,6 +341,7 @@ async function main() {
             "Edits during upload retained",
             "Reload keeps progress and auth",
             "Expired session refresh",
+            "Reconnect automatically uploads offline study notes",
             "Mobile dialog without overflow",
             "No runtime errors",
           ],
